@@ -111,6 +111,13 @@ func (d *DatasetService) SearchDatasets(ctx context.Context, req *service.Search
 	if documentIDs == nil {
 		documentIDs = req.DocIDs
 	}
+	// Platform permission already selected these ids. This server does not rank
+	// them with a remote document engine. A dataset with no such documents is an
+	// empty hit list, not a missing resource.
+	if !datasetSearchUsesRemoteEngine(d.docEngine) {
+		emptyLabels := map[string]float64{}
+		return &service.SearchDatasetsResponse{Chunks: []map[string]interface{}{}, DocAggs: []map[string]interface{}{}, Labels: &emptyLabels, Total: 0}, nil
+	}
 
 	modelFactory := service.NewModelFactory()
 
@@ -234,15 +241,13 @@ func (d *DatasetService) SearchDatasets(ctx context.Context, req *service.Search
 		}
 	}
 
-	// Apply meta_data_filter to get filtered doc_ids
-	var docIDs []string
-	if len(documentIDs) > 0 {
-		docIDs = append([]string(nil), documentIDs...)
+	// The platform already chose the remote document ids. An empty list is not
+	// every document a MySQL user can read, and those users are not the identity source.
+	if len(documentIDs) == 0 {
+		emptyLabels := map[string]float64{}
+		return &service.SearchDatasetsResponse{Chunks: []map[string]interface{}{}, DocAggs: []map[string]interface{}{}, Labels: &emptyLabels, Total: 0}, nil
 	}
-	docIDs, err = service.ListReadableDocumentIDs(ctx, datasetIDs, docIDs)
-	if err != nil {
-		return nil, fmt.Errorf("failed to resolve readable documents: %w", err)
-	}
+	docIDs := append([]string(nil), documentIDs...)
 	includeDatasetProducts := (req.IncludeCompiledChunks == nil || *req.IncludeCompiledChunks) && req.KnowledgeCompilationScope != "document"
 	if len(docIDs) == 0 && !includeDatasetProducts {
 		emptyLabels := map[string]float64{}
@@ -385,6 +390,18 @@ func formatDatasetSearchChunks(filteredChunks []map[string]interface{}, includeC
 				delete(filteredChunks[i], oldKey)
 			}
 		}
+	}
+}
+
+func datasetSearchUsesRemoteEngine(docEngine interface{ GetType() string }) bool {
+	if docEngine == nil {
+		return false
+	}
+	switch docEngine.GetType() {
+	case "", "none":
+		return false
+	default:
+		return true
 	}
 }
 

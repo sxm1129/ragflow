@@ -25,6 +25,7 @@ import (
 	"net"
 	"net/http"
 	"ragflow/internal/utility"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -48,7 +49,7 @@ func Run(ctx context.Context, args *bootstrap.ServerArgs) error {
 		common.Warn("Failed to initialize license", zap.Error(err))
 	}
 
-	if args.InitSuperUser {
+	if args.InitSuperUser && !strings.EqualFold(globalConfig.DatabaseType(), "sqlite") {
 		// Initialize default admin user
 		if err := adminService.InitDefaultAdmin(); err != nil {
 			return fmt.Errorf("initialize default admin user: %w", err)

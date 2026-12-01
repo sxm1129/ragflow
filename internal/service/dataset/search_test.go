@@ -6,10 +6,26 @@ import (
 	"slices"
 	"testing"
 
+	"ragflow/internal/engine/none"
 	"ragflow/internal/engine/types"
 	"ragflow/internal/service"
 	"ragflow/internal/service/nlp"
 )
+
+func TestSearchDatasetsWithoutRemoteEngineReturnsEmptyHits(t *testing.T) {
+	datasets := &DatasetService{docEngine: none.New()}
+	response, err := datasets.SearchDatasets(context.Background(), &service.SearchDatasetsRequest{
+		Question:    "制造企业的主体类型是什么？",
+		DatasetIDs:  []string{"platform"},
+		DocumentIDs: []string{"not-a-dataset-document"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response == nil || response.Total != 0 || len(response.Chunks) != 0 || len(response.DocAggs) != 0 {
+		t.Fatalf("response = %#v, want empty hits", response)
+	}
+}
 
 func TestSearchDatasetRequestToSearchDatasetsRequest(t *testing.T) {
 	page := 2

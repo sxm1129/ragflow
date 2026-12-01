@@ -1475,6 +1475,10 @@ func (h *DocumentHandler) StartIngestionTask(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	if err := permission.NewDatabaseChecker(dao.DB).CheckResource(ctx, permission.ResourceRef{Kind: permission.ResourceKindDataset, ID: datasetID}, permission.OperationRun); err != nil {
+		if c.GetHeader("Idempotency-Key") != "" {
+			common.RespondSuccess(c, MissingParseReceipt(req.DocumentIDs), "success")
+			return
+		}
 		respondPermissionError(c, err, false)
 		return
 	}

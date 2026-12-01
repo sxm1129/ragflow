@@ -23,6 +23,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func rejectExternalIdentity(c *gin.Context) {
+	c.JSON(403, gin.H{
+		"code":    403,
+		"message": "platform principal is the only identity",
+		"error":   "Forbidden",
+	})
+}
+
 type Router struct {
 	authHandler          *handler.AuthHandler
 	userHandler          *handler.UserHandler
@@ -164,11 +172,10 @@ func (r *Router) Setup(engine *gin.Engine) {
 		// searchbots
 		apiNoAuth.GET("/searchbots/detail", r.searchBotHandler.SearchBotDetail)
 
-		// User login by email endpoint
-		apiNoAuth.POST("/auth/login", r.userHandler.LoginByEmail)
-
-		// Register
-		apiNoAuth.POST("/users", r.userHandler.Register)
+		// MySQL users are not platform identity. These routes must not register
+		// or log in a RAGFlow user, tenant, or knowledge base.
+		apiNoAuth.POST("/auth/login", rejectExternalIdentity)
+		apiNoAuth.POST("/users", rejectExternalIdentity)
 
 		// Google redirects here after Gmail / Google Drive web OAuth completes.
 		apiNoAuth.GET("/connectors/gmail/oauth/web/callback", r.connectorHandler.GmailWebOAuthCallback)
@@ -176,6 +183,7 @@ func (r *Router) Setup(engine *gin.Engine) {
 		apiNoAuth.GET("/connectors/box/oauth/web/callback", r.connectorHandler.BoxWebOAuthCallback)
 
 		apiNoAuth.GET("/dify/retrieval/health", r.difyRetrievalHandler.HealthCheck)
+		apiNoAuth.POST("/deepdoc/parse", r.systemHandler.DeepDocParse)
 
 		RegisterPublicAgentWebhookRoutes(apiNoAuth.Group("/agents"), r.agentHandler)
 
@@ -381,6 +389,7 @@ func (r *Router) Setup(engine *gin.Engine) {
 				// Dataset documents
 				datasets.GET("/:dataset_id/documents", r.documentHandler.ListDocuments)
 				datasets.POST("/:dataset_id/documents", r.documentHandler.UploadDocuments)
+				datasets.POST("/:dataset_id/documents/idempotent-upload", r.systemHandler.IdempotentUpload)
 				datasets.GET("/:dataset_id/documents/:document_id", r.documentHandler.DownloadDocument)
 				datasets.PATCH("/:dataset_id/documents/:document_id", r.documentHandler.UpdateDatasetDocument)
 				datasets.DELETE("/:dataset_id/documents", r.documentHandler.DeleteDocuments)

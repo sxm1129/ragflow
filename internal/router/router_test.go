@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -54,6 +55,33 @@ func TestRouterSetupRemovesActionRoutes(t *testing.T) {
 				t.Fatalf("status=%d body=%s; want 404", resp.Code, resp.Body.String())
 			}
 		})
+	}
+}
+
+func TestPublicUserRoutesDoNotCreateIdentity(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	originalLogger := common.Logger
+	common.Logger = zap.NewNop()
+	t.Cleanup(func() { common.Logger = originalLogger })
+
+	engine := gin.New()
+	r := &Router{authHandler: handler.NewAuthHandler()}
+	r.Setup(engine)
+
+	for _, path := range []string{"/api/v1/users", "/api/v1/auth/login"} {
+		resp := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		engine.ServeHTTP(resp, req)
+		if resp.Code != http.StatusForbidden {
+			t.Fatalf("%s status=%d body=%s; want 403", path, resp.Code, resp.Body.String())
+		}
+		body := resp.Body.String()
+		if !json.Valid(resp.Body.Bytes()) || !strings.Contains(body, "platform principal is the only identity") {
+			t.Fatalf("%s body=%s", path, body)
+		}
+		if strings.Contains(body, "welcome") {
+			t.Fatalf("%s created an identity: %s", path, body)
+		}
 	}
 }
 

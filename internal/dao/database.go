@@ -38,6 +38,7 @@ import (
 	"github.com/lib/pq"
 	gormLogger "gorm.io/gorm/logger"
 
+	"github.com/glebarez/sqlite"
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -306,9 +307,90 @@ func autoMigrateModels() []interface{} {
 	return dataModels
 }
 
+// processSQLiteDSN is an in-process metadata store. It has no host and is
+// not the platform database. Identity stays outside this file.
+const processSQLiteDSN = "file:ragflow_meta?mode=memory&cache=shared"
+
+// initProcessSQLite opens that store and creates only the tables this process
+// needs to start. It does not insert users.
+func initProcessSQLite(ctx context.Context, migrateDB bool) error {
+	gormLogLevel := gormLogger.Silent
+	if cfg := server.GetConfig(); cfg != nil && cfg.GetMode() == "debug" {
+		gormLogLevel = gormLogger.Info
+	}
+	var err error
+	DB, err = gorm.Open(sqlite.Open(processSQLiteDSN), &gorm.Config{
+		Logger:         gormLogger.Default.LogMode(gormLogLevel),
+		TranslateError: true,
+		NowFunc: func() time.Time {
+			return time.Now().Local()
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("failed to open process sqlite: %w", err)
+	}
+	sqlDB, err := DB.DB()
+	if err != nil {
+		return fmt.Errorf("failed to get database instance: %w", err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	sqlDB.SetMaxIdleConns(1)
+
+	if migrateDB {
+		common.Info("Migrating database schema...")
+		for _, m := range autoMigrateModels() {
+			if err = autoMigrateSafely(ctx, DB, m); err != nil {
+				return fmt.Errorf("failed to migrate model %T: %w", m, err)
+			}
+		}
+		common.Info("Database schema migrated successfully")
+	} else if err = autoMigrateRuntimeModels(ctx, DB); err != nil {
+		return fmt.Errorf("failed to auto-migrate runtime models: %w", err)
+	}
+	if err = ensureLastLoginTenantColumn(ctx, DB); err != nil {
+		return fmt.Errorf("failed to ensure user.last_login_tenant: %w", err)
+	}
+	if err = SeedSystemSettings(ctx, DB); err != nil {
+		return fmt.Errorf("failed to seed system settings: %w", err)
+	}
+	for _, table := range []string{"conversation", "api_4_conversation"} {
+		indexName := "idx_" + table + "_dialog_updated"
+		if !DB.WithContext(ctx).Migrator().HasIndex(table, indexName) {
+			if err = DB.WithContext(ctx).Exec("CREATE INDEX " + indexName + " ON " + table + " (dialog_id, update_time, id)").Error; err != nil {
+				common.Warn("Failed to create conversation list index", zap.String("table", table), zap.Error(err))
+			}
+		}
+	}
+	if err = migrateIngestionTaskPipelineLogID(ctx, DB); err != nil {
+		return err
+	}
+	if err = SeedCanvasTemplates(ctx, DB); err != nil {
+		common.Warn("Failed to seed canvas templates", zap.Error(err))
+	}
+	var users int64
+	if err = DB.WithContext(ctx).Model(&entity.User{}).Count(&users).Error; err != nil {
+		return fmt.Errorf("failed to count metadata users: %w", err)
+	}
+	if users != 0 {
+		return fmt.Errorf("process sqlite must not contain users, found %d", users)
+	}
+	common.Info("Database connected and migrated successfully", zap.String("store", "sqlite"))
+	return nil
+}
+
 // InitDB initialize database connection
 func InitDB(ctx context.Context, migrateDB bool) error {
 	globalConfig := server.GetConfig()
+	if globalConfig != nil && strings.EqualFold(globalConfig.DatabaseType(), "sqlite") {
+		if err := initProcessSQLite(ctx, migrateDB); err != nil {
+			return err
+		}
+		if err := models.InitProviderManager("conf/models"); err != nil {
+			common.Fatal("Failed to load model providers", zap.Error(err))
+		}
+		common.Info("Model providers loaded successfully")
+		return nil
+	}
 
 	// The metadata database dialect: mysql/oceanbase share the MySQL wire
 	// path, vastbase speaks PostgreSQL.

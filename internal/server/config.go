@@ -198,7 +198,7 @@ func GetAllConfigs() ([]map[string]interface{}, error) {
 	var allConfigs []map[string]interface{}
 
 	// Database
-	databaseType := globalConfig.DatabaseType()
+	databaseType := strings.ToLower(globalConfig.DatabaseType())
 	switch databaseType {
 	case "mysql", "oceanbase":
 		mysqlConfig := globalConfig.GetMySQLConfig()
@@ -207,6 +207,11 @@ func GetAllConfigs() ([]map[string]interface{}, error) {
 	case "vastbase":
 		vastbaseConfig := globalConfig.GetVastbaseMetaConfig()
 		allConfigs = append(allConfigs, vastbaseConfig.ExportConfigs())
+	case "sqlite":
+		allConfigs = append(allConfigs, map[string]interface{}{
+			"database_type": "sqlite",
+			"store":         "process",
+		})
 	default:
 		return nil, fmt.Errorf("not supported database: %s", databaseType)
 	}
@@ -214,6 +219,8 @@ func GetAllConfigs() ([]map[string]interface{}, error) {
 	// Doc engine
 	docEngineType := globalConfig.DocEngineType()
 	switch docEngineType {
+	case "none":
+		allConfigs = append(allConfigs, map[string]interface{}{"doc_engine": "none"})
 	case "elasticsearch":
 		elasticConfig := globalConfig.GetElasticsearchConfig()
 		exportedESConfigs := elasticConfig.ExportConfigs()

@@ -352,8 +352,8 @@ func runServer(ctx context.Context, _ context.CancelFunc, arguments *bootstrap.S
 	if err = checkDatabaseVersion(ctx); err != nil {
 		return err
 	}
-	if err = engine.InitDocEngine(ctx); err != nil {
-		return fmt.Errorf("initialize doc engine: %w", err)
+	if err = engine.InitLocalDocEngine(); err != nil {
+		return fmt.Errorf("prepare local document store: %w", err)
 	}
 	defer func() {
 		if err := engine.Close(); err != nil {

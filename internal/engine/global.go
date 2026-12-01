@@ -25,6 +25,7 @@ import (
 	"ragflow/internal/engine/elasticsearch"
 	"ragflow/internal/engine/infinity"
 	"ragflow/internal/engine/nats"
+	"ragflow/internal/engine/none"
 	"ragflow/internal/engine/oceanbase"
 	"ragflow/internal/engine/opensearch"
 	"ragflow/internal/engine/serenedb"
@@ -41,6 +42,16 @@ var (
 	messageQueueEngine MessageQueue
 	once               sync.Once
 )
+
+// InitLocalDocEngine installs a process-local document store. Parse and
+// retrieval do not open a remote document-engine connection.
+func InitLocalDocEngine() error {
+	globalEngine = none.New()
+	engineType = none.EngineType
+	tokenizer.SetEngineType(engineType)
+	common.Info("local document store ready", zap.String("type", engineType))
+	return nil
+}
 
 // InitDocEngine initializes document engine
 func InitDocEngine(ctx context.Context) error {

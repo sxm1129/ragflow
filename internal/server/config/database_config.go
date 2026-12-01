@@ -18,6 +18,8 @@ package config
 
 import (
 	"fmt"
+	"strings"
+
 	"ragflow/internal/common"
 
 	"github.com/spf13/viper"
@@ -65,11 +67,13 @@ type VastbaseMetaConfig struct {
 }
 
 func (c *Config) ParseDatabaseConfig(v *viper.Viper) error {
-	databaseType := c.general.Database
+	databaseType := strings.ToLower(strings.TrimSpace(c.general.Database))
 	if envType := common.GetEnvSmall(common.EnvDBType); envType != "" {
 		databaseType = envType
 	}
 	switch databaseType {
+	case "sqlite":
+		// Process-local metadata. There is no host to parse or connect.
 	case "mysql":
 		c.parseMySQLConfig(v)
 	case "oceanbase":

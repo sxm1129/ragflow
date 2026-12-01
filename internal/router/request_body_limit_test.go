@@ -41,6 +41,7 @@ func TestRequestBodyLimitMiddleware(t *testing.T) {
 	engine.POST("/api/v1/chat/audio/transcription", readBody)
 	engine.POST("/api/v1/documents/upload", readBody)
 	engine.POST("/api/v1/datasets/:dataset_id/documents", readBody)
+	engine.POST("/api/v1/deepdoc/parse", readBody)
 	engine.POST(agentWebhookRoute, readBody)
 
 	t.Run("rejects oversized default request", func(t *testing.T) {
@@ -120,6 +121,7 @@ func TestRequestBodyLimitMiddleware(t *testing.T) {
 			"/api/v1/chat/audio/transcription",
 			"/api/v1/documents/upload",
 			"/api/v1/datasets/d1/documents",
+			"/api/v1/deepdoc/parse",
 		}
 		for _, path := range paths {
 			request := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(bytes.Repeat([]byte("x"), 12)))
